@@ -61,6 +61,7 @@ type HaStateConfig struct {
 type HaButtonConfig struct {
 	HaBaseConfig
 	CommandTopic string `json:"command_topic"`
+	StateTopic   string `json:"state_topic"`
 }
 
 type HaSwitchConfig struct {
@@ -93,8 +94,10 @@ func GetSensorMode(mode types.PortMode, controllerRepo repo.Controller) (class s
 				switch probe.SensorType {
 				case types.SensorTypeTemperature:
 					class = "cold"
+					icon = "mdi:snowflake"
 				case types.SensorTypeAirTemperature:
 					class = "cold"
+					icon = "mdi:snowflake"
 				}
 			}
 		}
@@ -105,8 +108,10 @@ func GetSensorMode(mode types.PortMode, controllerRepo repo.Controller) (class s
 				switch probe.SensorType {
 				case types.SensorTypeTemperature:
 					class = "heat"
+					icon = "mdi:fire"
 				case types.SensorTypeAirTemperature:
 					class = "heat"
+					icon = "mdi:fire"
 				}
 			}
 		}
@@ -117,8 +122,10 @@ func GetSensorMode(mode types.PortMode, controllerRepo repo.Controller) (class s
 				switch probe.SensorType {
 				case types.SensorTypeTemperature:
 					class = "heat"
+					icon = "mdi:fire"
 				case types.SensorTypeAirTemperature:
 					class = "heat"
+					icon = "mdi:fire"
 				}
 			}
 		}
@@ -152,13 +159,16 @@ func GetSensorMode(mode types.PortMode, controllerRepo repo.Controller) (class s
 	return
 }
 
+const suffix = ""
+
 func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controller, mqttClient mqtt.Client, log logger.ILog, forceUpdate bool) {
 	info, _ := controllerRepo.GetInfo()
-	controllerName := fmt.Sprintf("%s_%d", sanitize(string(info.Model)), info.DeviceAddress)
+	controllerName := fmt.Sprintf("%s_%d%s", sanitize(string(info.Model)), info.DeviceAddress, suffix)
+	deviceName := string(info.Model) + suffix
 	device := Device{
 		Identifiers:  controllerName,
 		Version:      fmt.Sprintf("%.2f", info.SoftwareVersion),
-		Name:         string(info.Model),
+		Name:         deviceName,
 		Model:        string(info.Model),
 		Manufacturer: "GHL",
 	}
@@ -166,7 +176,7 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 	config := HaStateConfig{
 		HaBaseConfig: HaBaseConfig{
 			Device:              device,
-			Name:                fmt.Sprintf("%s Alarm", string(info.Model)),
+			Name:                fmt.Sprintf("%s Alarm", deviceName),
 			UniqueId:            strings.ToLower(fmt.Sprintf("%s_alarm", controllerName)),
 			AvailabilityTopic:   "profiluxmqtt/status",
 			PayloadAvailable:    "online",
@@ -182,8 +192,8 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 	modeConfig := HaStateConfig{
 		HaBaseConfig: HaBaseConfig{
 			Device:              device,
-			Name:                fmt.Sprintf("%s Mode", string(info.Model)),
-			UniqueId:            strings.ToLower(fmt.Sprintf("%s_alarm", controllerName)),
+			Name:                fmt.Sprintf("%s Mode", deviceName),
+			UniqueId:            strings.ToLower(fmt.Sprintf("%s_mode", controllerName)),
 			AvailabilityTopic:   "profiluxmqtt/status",
 			PayloadAvailable:    "online",
 			PayloadNotAvailable: "offline",
@@ -194,10 +204,26 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 	modeMsg, _ := json.Marshal(modeConfig)
 	profiMqtt.publishHA(mqttClient, log, "sensor", controllerName, "Mode", modeMsg, forceUpdate)
 
+	modeSocketsConfig := HaSwitchConfig{
+		HaBaseConfig: HaBaseConfig{
+			Device:              device,
+			Name:                fmt.Sprintf("%s Manual Sockets", deviceName),
+			UniqueId:            strings.ToLower(fmt.Sprintf("%s_manualsockets", controllerName)),
+			AvailabilityTopic:   "profiluxmqtt/status",
+			PayloadAvailable:    "online",
+			PayloadNotAvailable: "offline",
+		},
+		StateTopic:   fmt.Sprintf("profiluxmqtt/%s/Controller/ManualSockets/state", controllerName),
+		CommandTopic: fmt.Sprintf("profiluxmqtt/%s/Controller/ManualSockets/command", controllerName),
+	}
+
+	modeSocketMsg, _ := json.Marshal(modeSocketsConfig)
+	profiMqtt.publishHA(mqttClient, log, "switch", controllerName, "ManualSockets", modeSocketMsg, forceUpdate)
+
 	feedButtonConfig := HaButtonConfig{
 		HaBaseConfig: HaBaseConfig{
 			Device:              device,
-			Name:                fmt.Sprintf("%s Feed Pause", string(info.Model)),
+			Name:                fmt.Sprintf("%s Feed Pause", deviceName),
 			UniqueId:            fmt.Sprintf("%s_feedpause_button", controllerName),
 			AvailabilityTopic:   "profiluxmqtt/status",
 			PayloadAvailable:    "online",
@@ -205,6 +231,7 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 			Icon:                "mdi:shaker",
 		},
 		CommandTopic: fmt.Sprintf("profiluxmqtt/%s/Controller/feedpause", controllerName),
+		StateTopic:   "profiluxmqtt/status",
 	}
 
 	feedButtonMsg, _ := json.Marshal(feedButtonConfig)
@@ -216,7 +243,7 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 		buttonConfig := HaSwitchConfig{
 			HaBaseConfig: HaBaseConfig{
 				Device:              device,
-				Name:                fmt.Sprintf("%s Maintenance %s", string(info.Model), p.DisplayName),
+				Name:                fmt.Sprintf("%s Maintenance %s", deviceName, p.DisplayName),
 				UniqueId:            fmt.Sprintf("%s_%s_button", controllerName, name),
 				AvailabilityTopic:   "profiluxmqtt/status",
 				PayloadAvailable:    "online",
@@ -236,7 +263,7 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 		buttonConfig := HaButtonConfig{
 			HaBaseConfig: HaBaseConfig{
 				Device:              device,
-				Name:                fmt.Sprintf("%s Reminder Reset %s", string(info.Model), p.Text),
+				Name:                fmt.Sprintf("%s Reminder Reset %s", deviceName, p.Text),
 				UniqueId:            fmt.Sprintf("%s_%s_button", controllerName, name),
 				AvailabilityTopic:   "profiluxmqtt/status",
 				PayloadAvailable:    "online",
@@ -244,6 +271,7 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 				Icon:                "mdi:restart",
 			},
 			CommandTopic: fmt.Sprintf("profiluxmqtt/%s/Reminders/%d/reset", controllerName, p.Index),
+			StateTopic:   "profiluxmqtt/status",
 		}
 
 		msg, _ := json.Marshal(buttonConfig)
@@ -252,7 +280,7 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 		stateConfig := HaStateConfig{
 			HaBaseConfig: HaBaseConfig{
 				Device:              device,
-				Name:                fmt.Sprintf("%s Reminder Overdue %s", string(info.Model), p.Text),
+				Name:                fmt.Sprintf("%s Reminder Overdue %s", deviceName, p.Text),
 				UniqueId:            fmt.Sprintf("%s_%s_state", controllerName, name),
 				AvailabilityTopic:   "profiluxmqtt/status",
 				PayloadAvailable:    "online",
@@ -296,7 +324,7 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 		stateConfig := HaStateConfig{
 			HaBaseConfig: HaBaseConfig{
 				Device:              device,
-				Name:                fmt.Sprintf("%s Probe %s", string(info.Model), p.DisplayName),
+				Name:                fmt.Sprintf("%s Probe %s", deviceName, p.DisplayName),
 				UniqueId:            fmt.Sprintf("%s_%s_state", controllerName, name),
 				AvailabilityTopic:   "profiluxmqtt/status",
 				PayloadAvailable:    "online",
@@ -317,7 +345,7 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 		stateConfig := HaStateConfig{
 			HaBaseConfig: HaBaseConfig{
 				Device:              device,
-				Name:                fmt.Sprintf("%s Water Level %s", string(info.Model), p.DisplayName),
+				Name:                fmt.Sprintf("%s Water Level %s", deviceName, p.DisplayName),
 				UniqueId:            fmt.Sprintf("%s_%s_state", controllerName, name),
 				AvailabilityTopic:   "profiluxmqtt/status",
 				PayloadAvailable:    "online",
@@ -331,7 +359,7 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 		alarmConfig := HaStateConfig{
 			HaBaseConfig: HaBaseConfig{
 				Device:              device,
-				Name:                fmt.Sprintf("%s Water Level Alarm %s", string(info.Model), p.DisplayName),
+				Name:                fmt.Sprintf("%s Water Level Alarm %s", deviceName, p.DisplayName),
 				UniqueId:            fmt.Sprintf("%s_%s_alarm", controllerName, name),
 				AvailabilityTopic:   "profiluxmqtt/status",
 				PayloadAvailable:    "online",
@@ -346,7 +374,7 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 		clearAlarmConfig := HaButtonConfig{
 			HaBaseConfig: HaBaseConfig{
 				Device:              device,
-				Name:                fmt.Sprintf("%s Water Level Clear %s Alarm", string(info.Model), p.DisplayName),
+				Name:                fmt.Sprintf("%s Water Level Clear %s Alarm", deviceName, p.DisplayName),
 				UniqueId:            fmt.Sprintf("%s_%s_clear_button", controllerName, name),
 				AvailabilityTopic:   "profiluxmqtt/status",
 				PayloadAvailable:    "online",
@@ -354,6 +382,7 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 				Icon:                "mdi:restore",
 			},
 			CommandTopic: fmt.Sprintf("profiluxmqtt/%s/Level/%s/clearalarm", controllerName, name),
+			StateTopic:   "profiluxmqtt/status",
 		}
 		msgClearAlarm, _ := json.Marshal(clearAlarmConfig)
 		profiMqtt.publishHA(mqttClient, log, "button", controllerName, name, msgClearAlarm, forceUpdate)
@@ -362,7 +391,7 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 			stateConfig2 := HaStateConfig{
 				HaBaseConfig: HaBaseConfig{
 					Device:              device,
-					Name:                fmt.Sprintf("%s Water Level 2 %s", string(info.Model), p.DisplayName),
+					Name:                fmt.Sprintf("%s Water Level 2 %s", deviceName, p.DisplayName),
 					UniqueId:            fmt.Sprintf("%s_%s_state2", controllerName, name),
 					AvailabilityTopic:   "profiluxmqtt/status",
 					PayloadAvailable:    "online",
@@ -378,7 +407,7 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 			waterChangeConfig := HaStateConfig{
 				HaBaseConfig: HaBaseConfig{
 					Device:              device,
-					Name:                fmt.Sprintf("%s Water Change State %s", string(info.Model), p.DisplayName),
+					Name:                fmt.Sprintf("%s Water Change State %s", deviceName, p.DisplayName),
 					UniqueId:            fmt.Sprintf("%s_%s_water_change", controllerName, name),
 					AvailabilityTopic:   "profiluxmqtt/status",
 					PayloadAvailable:    "online",
@@ -393,7 +422,7 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 			startWaterChange := HaButtonConfig{
 				HaBaseConfig: HaBaseConfig{
 					Device:              device,
-					Name:                fmt.Sprintf("%s Start Water Change %s", string(info.Model), p.DisplayName),
+					Name:                fmt.Sprintf("%s Start Water Change %s", deviceName, p.DisplayName),
 					UniqueId:            fmt.Sprintf("%s_%s_water_change_button", controllerName, name),
 					AvailabilityTopic:   "profiluxmqtt/status",
 					PayloadAvailable:    "online",
@@ -401,6 +430,7 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 					Icon:                "mdi:water-sync",
 				},
 				CommandTopic: fmt.Sprintf("profiluxmqtt/%s/Level/%s/startwaterchange", controllerName, name),
+				StateTopic:   "profiluxmqtt/status",
 			}
 			msgStartWaterChange, _ := json.Marshal(startWaterChange)
 			profiMqtt.publishHA(mqttClient, log, "button", controllerName, name+"_StartWaterChange", msgStartWaterChange, forceUpdate)
@@ -410,15 +440,13 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 	sockets, _ := controllerRepo.GetSPorts()
 	for _, p := range sockets {
 		name := p.ID
-		class, icon := GetSensorMode(p.Mode, controllerRepo)
-		if class == "" {
-			class = "power"
-		}
+		_, icon := GetSensorMode(p.Mode, controllerRepo)
+		class := "outlet"
 
-		stateConfig := HaStateConfig{
+		stateConfig := HaSwitchConfig{
 			HaBaseConfig: HaBaseConfig{
 				Device:              device,
-				Name:                fmt.Sprintf("%s Socket %s", string(info.Model), p.DisplayName),
+				Name:                fmt.Sprintf("%s Socket %s", deviceName, p.DisplayName),
 				UniqueId:            fmt.Sprintf("%s_%s_state", controllerName, name),
 				AvailabilityTopic:   "profiluxmqtt/status",
 				PayloadAvailable:    "online",
@@ -426,10 +454,11 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 				DeviceClass:         class,
 				Icon:                icon,
 			},
-			StateTopic: fmt.Sprintf("profiluxmqtt/%s/SPorts/%s/state", controllerName, name),
+			StateTopic:   fmt.Sprintf("profiluxmqtt/%s/SPorts/%s/state", controllerName, name),
+			CommandTopic: fmt.Sprintf("profiluxmqtt/%s/SPorts/%s/command", controllerName, name),
 		}
 		msgLevel, _ := json.Marshal(stateConfig)
-		profiMqtt.publishHA(mqttClient, log, "binary_sensor", controllerName, name, msgLevel, forceUpdate)
+		profiMqtt.publishHA(mqttClient, log, "switch", controllerName, name, msgLevel, forceUpdate)
 	}
 
 	lightPorts, _ := controllerRepo.GetLPorts()
@@ -443,7 +472,7 @@ func (profiMqtt *ProfiluxMqtt) UpdateHomeAssistant(controllerRepo repo.Controlle
 		stateConfig := HaStateConfig{
 			HaBaseConfig: HaBaseConfig{
 				Device:              device,
-				Name:                fmt.Sprintf("%s Variable Socket %s", string(info.Model), p.DisplayName),
+				Name:                fmt.Sprintf("%s Variable Socket %s", deviceName, p.DisplayName),
 				UniqueId:            fmt.Sprintf("%s_%s_state", controllerName, name),
 				AvailabilityTopic:   "profiluxmqtt/status",
 				PayloadAvailable:    "online",

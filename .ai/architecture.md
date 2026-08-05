@@ -81,6 +81,9 @@ Owns MQTT integration.
 - `mqtt/homeass.go` publishes Home Assistant MQTT discovery configs.
 - `mqtt/commands.go` subscribes to inbound command topics and delegates controller writes to `commands/`.
 - `ProfiluxMqtt.data` caches the last payload per topic to suppress duplicate publishes unless `forceUpdate` is true.
+- MQTT state publishes are retained so Home Assistant can restore the latest state immediately after resubscribe.
+- The service publishes a retained `profiluxmqtt/status` availability topic and registers an MQTT Last Will for unclean disconnects.
+- `mqtt/homeass.go` listens for `homeassistant/status=online` and republishes discovery plus current state when Home Assistant restarts.
 
 MQTT topic names and Home Assistant `unique_id` values are external contracts.
 
@@ -130,11 +133,10 @@ The service is configured through environment/settings keys. `Dockerfile` builds
 
 ## Architectural Review Notes
 
-- The in-memory repository is shared between the update loop and MQTT command callbacks without explicit synchronization. If command callbacks and polling run concurrently, map access may race.
-- `ProfiluxMqtt.data` is also a shared mutable map used during publishes and may need synchronization if publishes happen concurrently.
+- The in-memory repository is shared between the update loop and MQTT command callbacks. The repository map is protected with a mutex, but higher-level read-modify-write flows can still interleave.
+- `ProfiluxMqtt.data` is protected by a mutex.
 - `update.State` assumes an initial successful `update.All`; keep that startup ordering intact.
-- `data/repo.controller.deleteItem` deletes the whole type map with `delete(controller.data, key)` rather than deleting only the item ID. Review carefully before depending on per-item deletion behavior.
-- Several command paths continue after a failed `profilux.NewController` without returning, which can risk nil controller use. Review command error paths before extending command handling.
+- Home Assistant discovery configs are not retained. The service relies on startup publishing, periodic full refresh, and Home Assistant birth handling instead. If retained discovery is added later, stale entity cleanup must publish empty retained config payloads for removed entities.
 - MQTT topics, Home Assistant discovery payloads, model IDs, controller protocol codes, bit masks, and offset math are the highest-risk contracts for regressions.
 
 ## Change Guidance

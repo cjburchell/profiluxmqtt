@@ -3,11 +3,18 @@ package mqtt
 import (
 	"encoding/json"
 	"fmt"
+	"sync"
+
 	"github.com/cjburchell/profiluxmqtt/data/repo"
 	"github.com/cjburchell/profiluxmqtt/profilux/types"
 	logger "github.com/cjburchell/uatu-go"
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 	"strings"
+)
+
+const (
+	StatusTopic              = "profiluxmqtt/status"
+	HomeAssistantStatusTopic = "homeassistant/status"
 )
 
 func sanitize(text string) string {
@@ -20,42 +27,54 @@ func sanitize(text string) string {
 }
 
 type ProfiluxMqtt struct {
-	data map[string]string
+	mutex sync.Mutex
+	data  map[string]string
+}
+
+func GetDeviceID(model string, deviceAddress int) string {
+	return fmt.Sprintf("%s_%d%s", sanitize(model), deviceAddress, suffix)
 }
 
 func (profiMqtt *ProfiluxMqtt) PublishMQTTOld(mqttClient mqtt.Client, log logger.ILog, topic string) {
 	fullTopic := fmt.Sprintf("profiluxmqtt/%s", topic)
+	profiMqtt.mutex.Lock()
 	if profiMqtt.data == nil {
+		profiMqtt.mutex.Unlock()
 		return
 	} else {
-		_, ok := profiMqtt.data[fullTopic]
+		payload, ok := profiMqtt.data[fullTopic]
 		if !ok {
+			profiMqtt.mutex.Unlock()
 			return
 		}
-	}
+		profiMqtt.mutex.Unlock()
 
-	t := mqttClient.Publish(fullTopic, 1, false, profiMqtt.data[fullTopic])
-	// Handle the token in a go routine so this loop keeps sending messages regardless of delivery status
-	go func() {
-		_ = t.Wait() // Can also use '<-t.Done()' in releases > 1.2.0
-		if t.Error() != nil {
-			log.Warnf("ERROR PUBLISHING profiluxmqtt/%s", fullTopic)
-		}
-	}()
+		t := mqttClient.Publish(fullTopic, 1, true, payload)
+		// Handle the token in a go routine so this loop keeps sending messages regardless of delivery status
+		go func() {
+			_ = t.Wait() // Can also use '<-t.Done()' in releases > 1.2.0
+			if t.Error() != nil {
+				log.Warnf("ERROR PUBLISHING profiluxmqtt/%s", fullTopic)
+			}
+		}()
+	}
 }
 
 func (profiMqtt *ProfiluxMqtt) PublishMQTT(mqttClient mqtt.Client, log logger.ILog, topic string, payload string, forceUpdate bool) {
 	fullTopic := fmt.Sprintf("profiluxmqtt/%s", topic)
+	profiMqtt.mutex.Lock()
 	if profiMqtt.data == nil {
 		profiMqtt.data = make(map[string]string)
 	} else {
 		if profiMqtt.data[fullTopic] == payload && !forceUpdate {
+			profiMqtt.mutex.Unlock()
 			return
 		}
 	}
 	profiMqtt.data[fullTopic] = payload
+	profiMqtt.mutex.Unlock()
 
-	t := mqttClient.Publish(fullTopic, 1, false, payload)
+	t := mqttClient.Publish(fullTopic, 1, true, payload)
 	// Handle the token in a go routine so this loop keeps sending messages regardless of delivery status
 	go func() {
 		_ = t.Wait() // Can also use '<-t.Done()' in releases > 1.2.0
@@ -68,8 +87,8 @@ func (profiMqtt *ProfiluxMqtt) PublishMQTT(mqttClient mqtt.Client, log logger.IL
 func (profiMqtt *ProfiluxMqtt) UpdateMQTT(controllerRepo repo.Controller, mqttClient mqtt.Client, log logger.ILog, forceUpdate bool) {
 	info, _ := controllerRepo.GetInfo()
 	msg, _ := json.Marshal(info)
-	controllerName := fmt.Sprintf("%s_%d%s", sanitize(string(info.Model)), info.DeviceAddress, suffix)
-	profiMqtt.PublishMQTT(mqttClient, log, "status", "online", forceUpdate)
+	controllerName := GetDeviceID(string(info.Model), info.DeviceAddress)
+	profiMqtt.PublishMQTT(mqttClient, log, strings.TrimPrefix(StatusTopic, "profiluxmqtt/"), "online", forceUpdate)
 	profiMqtt.PublishMQTT(mqttClient, log, controllerName+"/Controller/data", string(msg), forceUpdate)
 	profiMqtt.PublishMQTT(mqttClient, log, controllerName+"/Controller/alarm", string(info.Alarm), forceUpdate)
 	profiMqtt.PublishMQTT(mqttClient, log, controllerName+"/Controller/mode", string(info.OperationMode), forceUpdate)

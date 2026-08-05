@@ -81,6 +81,7 @@ func State(repo service.Controller, log logger.ILog, config profilux.Settings) e
 	profiluxController, err := profilux.NewController(config)
 	if err != nil {
 		log.Errorf(err, "unable to connect")
+		return err
 	}
 
 	defer profiluxController.Disconnect()

@@ -46,6 +46,7 @@ func main() {
 	mqttOptions.PingTimeout = time.Second    // local broker so response should be quick
 	mqttOptions.ConnectRetry = true
 	mqttOptions.AutoReconnect = true
+	mqttOptions.SetWill(profiluxmqtt.StatusTopic, "offline", 1, true)
 
 	mqttOptions.OnConnectionLost = func(cl mqtt.Client, err error) {
 		log.Warn("connection lost")
@@ -67,8 +68,10 @@ func main() {
 
 	var profiluxMqtt profiluxmqtt.ProfiluxMqtt
 
-	commandRefreshChannel := make(chan string)
-	profiluxmqtt.RegisterCommands(commandRefreshChannel, mqttClient, controllerRepo, log, appConfig)
+	commandRefreshChannel := make(chan string, 1)
+	if err := profiluxmqtt.RegisterCommands(commandRefreshChannel, mqttClient, controllerRepo, log, appConfig); err != nil {
+		log.Errorf(err, "Unable to subscribe to MQTT commands")
+	}
 
 	log.Debugf("Getting Data from Controller")
 	for {
@@ -85,6 +88,12 @@ func main() {
 
 	profiluxMqtt.UpdateMQTT(controllerRepo, mqttClient, log, false)
 	profiluxMqtt.UpdateHomeAssistant(controllerRepo, mqttClient, log, false)
+	if err := profiluxmqtt.RegisterHomeAssistantStatus(mqttClient, log, func() {
+		profiluxMqtt.UpdateHomeAssistant(controllerRepo, mqttClient, log, true)
+		profiluxMqtt.UpdateMQTT(controllerRepo, mqttClient, log, true)
+	}); err != nil {
+		log.Errorf(err, "Unable to subscribe to Home Assistant status")
+	}
 
 	RunUpdate(controllerRepo, mqttClient, log, appConfig, &profiluxMqtt, commandRefreshChannel)
 }

@@ -81,6 +81,7 @@ func State(repo service.Controller, log logger.ILog, config profilux.Settings) e
 	profiluxController, err := profilux.NewController(config)
 	if err != nil {
 		log.Errorf(err, "unable to connect")
+		return err
 	}
 
 	defer profiluxController.Disconnect()
@@ -114,7 +115,7 @@ func State(repo service.Controller, log logger.ILog, config profilux.Settings) e
 	}
 
 	for _, item := range levelSensors {
-		err = levelSensorUpdateState(&item, profiluxController)
+		err = levelSensorUpdateState(&item, profiluxController, log)
 		if err != nil {
 			return err
 		}

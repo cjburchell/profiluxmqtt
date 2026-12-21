@@ -20,6 +20,8 @@ type Info struct {
 	SoftwareVersion float64
 	SerialNumber    int
 	LastUpdate      time.Time
+	ProbeSlots      int `json:"-"`
+	LevelSlots      int `json:"-"`
 	Reminders       []Reminder
 }
 

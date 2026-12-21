@@ -1,11 +1,18 @@
-FROM golang:1.20 as serverbuilder
+FROM --platform=$BUILDPLATFORM golang:1.26 AS source
 WORKDIR /code
+COPY go.mod go.sum ./
+RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o main
+
+FROM source AS test
+RUN go test ./...
+
+FROM source AS builder
+ARG TARGETOS
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /out/main .
 
 FROM scratch
-COPY --from=serverbuilder /code/main  /server/main
-
-WORKDIR  /server
-
+COPY --from=builder /out/main /server/main
+WORKDIR /server
 CMD ["./main"]

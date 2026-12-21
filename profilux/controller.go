@@ -429,6 +429,7 @@ func (controller *Controller) GetLevelName(index int) (string, error) {
 }
 
 type LevelState struct {
+	RawState  int
 	WaterMode types.WaterMode
 	Drain     types.CurrentState
 	Fill      types.CurrentState
@@ -445,6 +446,7 @@ func (controller *Controller) GetLevelSensorState(index int) (LevelState, error)
 	// R - Reserverd
 	var levelState LevelState
 	state, err := controller.getData(code.LEVEL1_ACTSTATE + getOffset(index, 3, 1))
+	levelState.RawState = state
 	state >>= 1
 	levelState.WaterMode = types.GetWaterMode(state & 0xf)
 	state >>= 4

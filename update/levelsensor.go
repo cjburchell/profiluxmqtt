@@ -5,6 +5,7 @@ import (
 	"github.com/cjburchell/profiluxmqtt/models"
 	"github.com/cjburchell/profiluxmqtt/profilux"
 	"github.com/cjburchell/profiluxmqtt/profilux/types"
+	logger "github.com/cjburchell/uatu-go"
 )
 
 func levelSensorUpdate(sensor *models.LevelSensor, controller *profilux.Controller) error {
@@ -62,12 +63,13 @@ func levelSensorUpdate(sensor *models.LevelSensor, controller *profilux.Controll
 	return nil
 }
 
-func levelSensorUpdateState(sensor *models.LevelSensor, controller *profilux.Controller) error {
+func levelSensorUpdateState(sensor *models.LevelSensor, controller *profilux.Controller, log logger.ILog) error {
 	state, err := controller.GetLevelSensorState(sensor.Index)
 	if err != nil {
 		return err
 	}
 
+	log.Debugf("Level sensor %s state=%#x alarm=%s", sensor.ID, state.RawState, state.Alarm)
 	sensor.AlarmState = state.Alarm
 	sensor.WaterMode = state.WaterMode
 
@@ -103,7 +105,7 @@ func LevelSensors(profiluxController *profilux.Controller, repo service.Controll
 
 		sensor, err := repo.GetLevelSensor(models.GetID(models.LevelSensorType, i))
 		if err != nil && err != service.ErrNotFound {
-			return nil
+			return err
 		}
 
 		found := err != service.ErrNotFound
@@ -133,5 +135,10 @@ func LevelSensors(profiluxController *profilux.Controller, repo service.Controll
 
 	}
 
-	return nil
+	info, err := repo.GetInfo()
+	if err != nil {
+		return err
+	}
+	info.LevelSlots = count
+	return repo.SetInfo(info)
 }

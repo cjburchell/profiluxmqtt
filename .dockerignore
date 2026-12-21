@@ -44,3 +44,10 @@ testem.log
 # System Files
 .DS_Store
 Thumbs.db
+
+# Local deployment configuration and repository metadata
+.git
+.github
+.env
+.env.*
+docker-compose.yml

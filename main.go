@@ -34,6 +34,13 @@ func main() {
 	appConfig := appSettings.Get(set)
 
 	controllerRepo := repo.NewController()
+	refreshDiscovery := make(chan struct{}, 1)
+	requestDiscovery := func() {
+		select {
+		case refreshDiscovery <- struct{}{}:
+		default:
+		}
+	}
 
 	mqttOptions := mqtt.NewClientOptions().AddBroker(fmt.Sprintf("mqtt://%s:%d", appConfig.MqttHost, appConfig.MqttPort)).SetClientID(appConfig.ClientID)
 
@@ -46,12 +53,14 @@ func main() {
 	mqttOptions.PingTimeout = time.Second    // local broker so response should be quick
 	mqttOptions.ConnectRetry = true
 	mqttOptions.AutoReconnect = true
+	mqttOptions.SetWill(profiluxmqtt.StatusTopic, "offline", 1, true)
 
 	mqttOptions.OnConnectionLost = func(cl mqtt.Client, err error) {
 		log.Warn("connection lost")
 	}
 	mqttOptions.OnConnect = func(mqtt.Client) {
 		log.Print("connection established")
+		requestDiscovery()
 	}
 	mqttOptions.OnReconnecting = func(mqtt.Client, *mqtt.ClientOptions) {
 		log.Print("attempting to reconnect")
@@ -66,9 +75,12 @@ func main() {
 	defer mqttClient.Disconnect(100)
 
 	var profiluxMqtt profiluxmqtt.ProfiluxMqtt
+	profiluxMqtt.PublishMQTT(mqttClient, log, "status", "offline", true)
 
-	commandRefreshChannel := make(chan string)
-	profiluxmqtt.RegisterCommands(commandRefreshChannel, mqttClient, controllerRepo, log, appConfig)
+	commandRefreshChannel := make(chan string, 1)
+	if err := profiluxmqtt.RegisterCommands(commandRefreshChannel, mqttClient, controllerRepo, log, appConfig); err != nil {
+		log.Errorf(err, "Unable to subscribe to MQTT commands")
+	}
 
 	log.Debugf("Getting Data from Controller")
 	for {
@@ -85,14 +97,17 @@ func main() {
 
 	profiluxMqtt.UpdateMQTT(controllerRepo, mqttClient, log, false)
 	profiluxMqtt.UpdateHomeAssistant(controllerRepo, mqttClient, log, false)
+	if err := profiluxmqtt.RegisterHomeAssistantStatus(mqttClient, log, requestDiscovery); err != nil {
+		log.Errorf(err, "Unable to subscribe to Home Assistant status")
+	}
 
-	RunUpdate(controllerRepo, mqttClient, log, appConfig, &profiluxMqtt, commandRefreshChannel)
+	RunUpdate(controllerRepo, mqttClient, log, appConfig, &profiluxMqtt, commandRefreshChannel, refreshDiscovery)
 }
 
 const logRate = time.Second * 1
 const logAllRate = time.Minute * 1
 
-func RunUpdate(controller repo.Controller, mqttClient mqtt.Client, log logger.ILog, config appSettings.Config, profiluxMqtt *profiluxmqtt.ProfiluxMqtt, commandRefreshChannel chan string) {
+func RunUpdate(controller repo.Controller, mqttClient mqtt.Client, log logger.ILog, config appSettings.Config, profiluxMqtt *profiluxmqtt.ProfiluxMqtt, commandRefreshChannel chan string, refreshDiscovery <-chan struct{}) {
 	c := make(chan os.Signal, 1) // we need to reserve to buffer size 1, so the notifier are not blocked
 	signal.Notify(c, os.Interrupt, syscall.SIGTERM)
 
@@ -107,11 +122,20 @@ func RunUpdate(controller repo.Controller, mqttClient mqtt.Client, log logger.IL
 			profiluxMqtt.PublishMQTT(mqttClient, log, "status", "offline", true)
 			log.Debug("Exit Application")
 			return
+		case <-refreshDiscovery:
+			if err := update.All(controller, log, config.Connection); err != nil {
+				log.Errorf(err, "Unable to refresh discovery")
+				profiluxMqtt.PublishMQTT(mqttClient, log, "status", "offline", true)
+			} else {
+				profiluxMqtt.UpdateMQTT(controller, mqttClient, log, true)
+				profiluxMqtt.UpdateHomeAssistant(controller, mqttClient, log, true)
+			}
 		case <-logAllRateTimer.C:
 			log.Debug("Updating Config")
 			var err = update.All(controller, log, config.Connection)
 			if err != nil {
 				log.Errorf(err, "Unable to update")
+				profiluxMqtt.PublishMQTT(mqttClient, log, "status", "offline", false)
 			} else {
 				profiluxMqtt.UpdateMQTT(controller, mqttClient, log, true)
 				profiluxMqtt.UpdateHomeAssistant(controller, mqttClient, log, true)
@@ -123,6 +147,7 @@ func RunUpdate(controller repo.Controller, mqttClient mqtt.Client, log logger.IL
 			var err = update.State(controller, log, config.Connection)
 			if err != nil {
 				log.Errorf(err, "Unable to update state")
+				profiluxMqtt.PublishMQTT(mqttClient, log, "status", "offline", false)
 			} else {
 				profiluxMqtt.UpdateMQTT(controller, mqttClient, log, false)
 			}
@@ -132,6 +157,7 @@ func RunUpdate(controller repo.Controller, mqttClient mqtt.Client, log logger.IL
 			var err = update.State(controller, log, config.Connection)
 			if err != nil {
 				log.Errorf(err, "Unable to update state")
+				profiluxMqtt.PublishMQTT(mqttClient, log, "status", "offline", false)
 			} else {
 				profiluxMqtt.UpdateMQTT(controller, mqttClient, log, false)
 			}

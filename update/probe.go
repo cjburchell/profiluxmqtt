@@ -127,5 +127,10 @@ func probes(profiluxController *profilux.Controller, repo service.Controller) er
 
 	}
 
-	return err
+	info, err := repo.GetInfo()
+	if err != nil {
+		return err
+	}
+	info.ProbeSlots = count
+	return repo.SetInfo(info)
 }

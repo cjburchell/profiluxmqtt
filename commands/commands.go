@@ -146,6 +146,7 @@ func ClearLevelAlarm(id string, repo repo.Controller, log logger.ILog, config pr
 	profiluxController, err := profilux.NewController(config)
 	if err != nil {
 		log.Errorf(err, "unable to connect")
+		return
 	}
 
 	defer profiluxController.Disconnect()
@@ -192,6 +193,7 @@ func WaterChange(id string, repo repo.Controller, log logger.ILog, config profil
 	profiluxController, err := profilux.NewController(config)
 	if err != nil {
 		log.Errorf(err, "unable to connect")
+		return
 	}
 
 	defer profiluxController.Disconnect()

@@ -24,11 +24,7 @@ func RegisterHomeAssistantStatus(mqttClient mqtt.Client, log logger.ILog, republ
 		}
 	})
 
-	if token.Wait() && token.Error() != nil {
-		return token.Error()
-	}
-
-	return nil
+	return waitForSubscribe(token, log)
 }
 
 type Device struct {

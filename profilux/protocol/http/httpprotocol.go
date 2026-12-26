@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cjburchell/profiluxmqtt/profilux/protocol"
 
@@ -13,6 +14,7 @@ import (
 )
 
 type httpProtocol struct {
+	client  *http.Client
 	address string
 }
 
@@ -20,6 +22,7 @@ type httpProtocol struct {
 func NewProtocol(address string, port int) (protocol.IProtocol, error) {
 	var p httpProtocol
 
+	p.client = &http.Client{Timeout: 10 * time.Second}
 	p.address = fmt.Sprintf("%s:%d", address, port)
 
 	return &p, nil
@@ -28,7 +31,7 @@ func NewProtocol(address string, port int) (protocol.IProtocol, error) {
 func (p *httpProtocol) SendData(code, data int) error {
 	url := fmt.Sprintf("http://%s/communication.php?dir=sel&code=%d&data=%d", p.address, code, data)
 
-	resp, err := http.Get(url)
+	resp, err := p.client.Get(url)
 	if err != nil {
 		return errors.WithStack(err)
 	}
@@ -101,7 +104,7 @@ func (p *httpProtocol) getRawData(code int) (*string, error) {
 
 	//log.Debugf("Get %s", url)
 
-	resp, err := http.Get(url)
+	resp, err := p.client.Get(url)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}

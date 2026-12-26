@@ -44,6 +44,10 @@ func main() {
 
 	mqttOptions := mqtt.NewClientOptions().AddBroker(fmt.Sprintf("mqtt://%s:%d", appConfig.MqttHost, appConfig.MqttPort)).SetClientID(appConfig.ClientID)
 
+	commandRefreshChannel := make(chan string, 1)
+	subscriptionRefresh := make(chan struct{}, 1)
+	mqttOptions.SetCleanSession(true)
+	mqttOptions.SetResumeSubs(false)
 	mqttOptions.Username = appConfig.MqttUser
 	mqttOptions.Password = appConfig.MqttPassword
 	mqttOptions.SetOrderMatters(false)       // Allow out of order messages (use this option unless in order delivery is essential)
@@ -56,10 +60,14 @@ func main() {
 	mqttOptions.SetWill(profiluxmqtt.StatusTopic, "offline", 1, true)
 
 	mqttOptions.OnConnectionLost = func(cl mqtt.Client, err error) {
-		log.Warn("connection lost")
+		log.Warnf("connection lost: %v", err)
 	}
 	mqttOptions.OnConnect = func(mqtt.Client) {
 		log.Print("connection established")
+		select {
+		case subscriptionRefresh <- struct{}{}:
+		default:
+		}
 		requestDiscovery()
 	}
 	mqttOptions.OnReconnecting = func(mqtt.Client, *mqtt.ClientOptions) {
@@ -77,10 +85,12 @@ func main() {
 	var profiluxMqtt profiluxmqtt.ProfiluxMqtt
 	profiluxMqtt.PublishMQTT(mqttClient, log, "status", "offline", true)
 
-	commandRefreshChannel := make(chan string, 1)
-	if err := profiluxmqtt.RegisterCommands(commandRefreshChannel, mqttClient, controllerRepo, log, appConfig); err != nil {
-		log.Errorf(err, "Unable to subscribe to MQTT commands")
-	}
+	go profiluxmqtt.RestoreSubscriptions(mqttClient, log, subscriptionRefresh, func() error {
+		if err := profiluxmqtt.RegisterCommands(commandRefreshChannel, mqttClient, controllerRepo, log, appConfig); err != nil {
+			return err
+		}
+		return profiluxmqtt.RegisterHomeAssistantStatus(mqttClient, log, requestDiscovery)
+	})
 
 	log.Debugf("Getting Data from Controller")
 	for {
@@ -97,10 +107,6 @@ func main() {
 
 	profiluxMqtt.UpdateMQTT(controllerRepo, mqttClient, log, false)
 	profiluxMqtt.UpdateHomeAssistant(controllerRepo, mqttClient, log, false)
-	if err := profiluxmqtt.RegisterHomeAssistantStatus(mqttClient, log, requestDiscovery); err != nil {
-		log.Errorf(err, "Unable to subscribe to Home Assistant status")
-	}
-
 	RunUpdate(controllerRepo, mqttClient, log, appConfig, &profiluxMqtt, commandRefreshChannel, refreshDiscovery)
 }
 

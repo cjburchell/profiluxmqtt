@@ -157,6 +157,7 @@ func ClearLevelAlarm(id string, repo repo.Controller, log logger.ILog, config pr
 		return
 	}
 
+	log.Printf("Controller command acknowledged")
 	err = update.LevelSensors(profiluxController, repo)
 	if err != nil {
 		log.Errorf(err, "Unable to update Level Sensors")
@@ -204,6 +205,7 @@ func WaterChange(id string, repo repo.Controller, log logger.ILog, config profil
 		return
 	}
 
+	log.Printf("Controller command acknowledged")
 	err = update.LevelSensors(profiluxController, repo)
 	if err != nil {
 		log.Errorf(err, "Unable to update Level Sensors")

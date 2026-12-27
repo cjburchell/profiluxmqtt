@@ -124,12 +124,16 @@ func (profiMqtt *ProfiluxMqtt) UpdateMQTT(controllerRepo repo.Controller, mqttCl
 		data, _ := json.Marshal(p)
 		profiMqtt.PublishMQTT(mqttClient, log, path+"/data", string(data), forceUpdate)
 		profiMqtt.PublishMQTT(mqttClient, log, path+"/state", string(p.IsOverdue), forceUpdate)
+		profiMqtt.PublishMQTT(mqttClient, log, path+"/next", p.Next.String(), forceUpdate)
+		profiMqtt.PublishMQTT(mqttClient, log, path+"/period", fmt.Sprintf("%d", p.Period), forceUpdate)
+		profiMqtt.PublishMQTT(mqttClient, log, path+"/repeating", string(types.GetCurrentStateBool(p.IsRepeating)), forceUpdate)
 	}
 
 	probes, _ := controllerRepo.GetProbes()
 	for _, p := range probes {
 		path := fmt.Sprintf("%s/Probes/%s", controllerName, p.ID)
 		profiMqtt.PublishMQTT(mqttClient, log, path+"/alarm", string(p.AlarmState), forceUpdate)
+		profiMqtt.PublishMQTT(mqttClient, log, path+"/alarmenable", string(types.GetCurrentStateBool(p.AlarmEnable)), forceUpdate)
 		if p.SensorType == types.SensorTypeAirTemperature {
 			if p.Value > 35 || p.Value < -30 {
 				if forceUpdate {
